@@ -1,4 +1,4 @@
-.git
-.env
-*.pem
-__pycache__
+*
+!app.py
+!requirements.txt
+!Dockerfile

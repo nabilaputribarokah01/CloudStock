@@ -1,0 +1,18 @@
+digraph G {
+ graph [bgcolor="white", pad=.25, rankdir=TB, nodesep=.38, ranksep=.42, fontname="DejaVu Sans"];
+ node [shape=box, style="rounded,filled", color="#96c3c3", fillcolor="#eef8f6", fontname="DejaVu Sans", fontsize=13, margin=".2,.12"];
+ edge [fontname="DejaVu Sans", color="#46646b", fontsize=10, arrowsize=.7];
+ subgraph cluster_compute {
+  label="LabVPC  /  Public Subnet1  /  EC2 t3.small"; color="#6c939b"; style="rounded"; margin=18;
+  terminal [label="Terminal Cloud9\nCloudStockIDE"];
+  subgraph cluster_network {label="Docker bridge  /  cloudstock-net"; style="rounded,dashed"; color="#87b4a9";
+   api [label="cloudstock-api\nFlask  ·  port 8080"]; db [label="cloudstock-db\nPostgreSQL 16  ·  port 5432"];
+  }
+  vol [shape=cylinder,label="Volume Docker\ncloudstock-data",fillcolor="#fff5de"];
+  terminal -> api [label="  HTTP via 127.0.0.1:8080"];
+  api -> db [label="  SQL via nama container"];
+  db -> vol [label="  data PostgreSQL"];
+ }
+ ecr [label="Amazon ECR privat\ncloudstock-api:v1",fillcolor="#e8edf7"];
+ terminal -> ecr [label="  push image",style=dashed];
+}

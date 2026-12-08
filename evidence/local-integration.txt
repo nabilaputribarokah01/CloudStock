@@ -1,0 +1,24 @@
+LOCAL • Flask + real PostgreSQL • TCP loopback • no Docker/AWS
+pg_ctl (PostgreSQL) 16.2
+2026-12-08T00:35:17.332157+00:00 http://127.0.0.1:18080
+GET /health -> 200 {"database": "connected", "status": "ok"}
+POST /items -> 201 {"id": 1, "location": "Rak A", "name": "Demo-febaf499", "quantity": 7}
+GET /items -> 200 [{"id": 1, "location": "Rak A", "name": "Demo-febaf499", "quantity": 7}]
+PUT /items/1 -> 200 {"id": 1, "location": "Rak B", "name": "Demo-febaf499", "quantity": 12}
+POST /items -> 400 {"error": "Valid name, quantity and location required"}
+PUT /items/1 -> 400 {"error": "Valid name, quantity and location required"}
+PostgreSQL stop
+waiting for server to shut down.... done
+server stopped
+GET /health -> 503 {"error": "Database unavailable"}
+GET /items -> 503 {"error": "Database unavailable"}
+PostgreSQL start
+waiting for server to start.... done
+server started
+GET /health -> 200 {"database": "connected", "status": "ok"}
+GET /items -> 200 [{"id": 1, "location": "Rak B", "name": "Demo-febaf499", "quantity": 12}]
+PASS recovery and persistence: same ID, quantity and location
+DELETE /items/1 -> 200 {"deleted": 1}
+GET /items -> 200 []
+DELETE /items/1 -> 404 {"error": "Item not found"}
+PASS CRUD, input validation and missing ID
