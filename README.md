@@ -1,105 +1,77 @@
-# CloudStock
+# CloudStock — inventaris berbasis container
 
-CloudStock adalah REST API sederhana untuk pengelolaan inventaris barang. Aplikasi menggunakan Flask dan PostgreSQL, dijalankan dalam dua container Docker pada satu EC2. Docker image API disimpan pada private repository Amazon ECR.
+Nabila Putri Barokah · 24/541890/TK/60132 · Teknologi Informasi UGM  
+Cloud Computing · Track B · [Repository asal](https://github.com/nabilaputribarokah01/CloudStock)
 
-**Cloud Computing — Week 12, Track B (Containers)**  
-Nabila Putri Barokah · 24/541890/TK/60132 · Teknologi Informasi
+Petugas mencatat nama, jumlah, dan lokasi barang lewat REST API. Satu host EC2 menjalankan Flask dan PostgreSQL di container terpisah. Dokumen ini mendeskripsikan implementasi yang ditunjukkan pada bukti 26 November 2026. Revisi dokumentasi dan uji tambahan tersedia di paket pengumpulan.
 
-## Arsitektur
+![Arsitektur aktual CloudStock](Architecture.png)
 
-![Arsitektur CloudStock](Architecture.png)
+## Lingkungan dan keputusan desain
 
-Operator mengirim HTTP request melalui terminal EC2 ke API pada `127.0.0.1:8080`. API terhubung ke PostgreSQL melalui bridge network `cloudstock-net`. Database menggunakan volume `cloudstock-data` untuk menyimpan data secara persisten. Port 5432 tidak dipublikasikan ke host. ECR menyimpan image `cloudstock-api:v1`.
+| Komponen | Implementasi dan alasan |
+|---|---|
+| AWS Academy Lab CI/CD | Cloud9 menyediakan CloudStockIDE setelah izin membuat EC2 langsung ditolak. Tugas menyebut Learner Lab. Penerimaan substitusi lab belum terkonfirmasi. |
+| Amazon EC2 | t3.small, Amazon Linux 2023, us-east-1a. Satu mesin menyederhanakan deploy dan demo. Gangguan host memengaruhi API dan DB bersama-sama. |
+| VPC dan security group | LabVPC, Public Subnet1. Operator mengakses API dari terminal host pada loopback. Rincian inbound rules aktual belum tersedia. |
+| Docker dan PostgreSQL 16 | Bridge cloudstock-net menghubungkan API ke DB. Port 5432 tidak dipetakan ke host. Volume cloudstock-data memisahkan data dari siklus hidup container. Kehilangan disk host tetap berisiko. |
+| Amazon ECR | Repository privat cloudstock-api di us-east-1 untuk image v1. Alur aktual membangun image pada host lalu mendorongnya ke ECR. |
+| Akses aplikasi | Tidak ada login pengguna. Kontrol akses demo bertumpu pada sesi host dan binding API ke 127.0.0.1. Flask development server digunakan untuk lab. |
 
-## Entitas dan API
+## Menjalankan deployment
 
-Entitas `Item` memiliki atribut `id` (integer, primary key otomatis), `name` (varchar 100), `quantity` (integer nonnegatif), dan `location` (varchar 100).
+1. Pada host Linux milik proyek yang diizinkan lab, siapkan Docker yang aktif, sudo, Git, Bash, OpenSSL, curl, dan Python 3. Host memerlukan akses untuk menarik base image dan menginstal dependensi. Gunakan sesi AWS Academy atau role yang disediakan lab untuk ECR. Jangan masukkan kredensial ke file proyek.
+2. Ekstrak ZIP dan masuk ke folder CloudStock. Untuk memulihkan salinan Git beserta riwayatnya dari folder induk, jalankan perintah berikut lalu masuk ke hasil clone.
 
-| Method | Endpoint | Fungsi |
-| --- | --- | --- |
-| POST | `/items` | Menambah barang |
-| GET | `/items` | Menampilkan daftar barang |
-| PUT | `/items/{id}` | Memperbarui barang |
-| DELETE | `/items/{id}` | Menghapus barang |
-| GET | `/health` | Memeriksa koneksi database dengan SELECT 1 |
+       git clone CloudStock.bundle CloudStock-git
+       cd CloudStock-git
 
-Contoh request JSON:
+3. Jalankan dari root proyek.
 
-```json
-{"name":"Keyboard","quantity":10,"location":"Rak A"}
-```
+       bash deploy.sh
+       sudo docker ps
+       curl -i http://127.0.0.1:8080/health
 
-## Lingkungan implementasi aktual
+   Script membuat network dan volume, menghasilkan password acak ke .env berizin terbatas, membangun image, lalu menjalankan DB dan API. Pertahankan .env selama memakai volume lama. Log health berisi HTTP 200 dan database connected ketika DB dapat diakses.
+4. Untuk publikasi image pada registry privat, buat repository cloudstock-api di Amazon ECR pada us-east-1 menggunakan akun lab. Siapkan AWS CLI lalu jalankan:
 
-| Komponen | Konfigurasi |
-| --- | --- |
-| Lab | AWS Academy Lab CI/CD (bukan Learner Lab) |
-| Region | us-east-1 (N. Virginia) |
-| Development environment | Cloud9: CloudStockIDE |
-| EC2 | t3.small, Amazon Linux 2023 |
-| Network | LabVPC, Public Subnet1, us-east-1a |
-| IAM | Tidak ada instance profile; AWS CLI menggunakan akses sesi lab |
-| Security | Security group Cloud9, koneksi SSH, API loopback |
-| Docker | 25.0.14 |
-| ECR | Private cloudstock-api, mutable, AES-256 |
+       bash push-ecr.sh us-east-1
 
-Akses AWS Learner Lab belum tersedia. Percobaan membuat EC2 secara langsung gagal karena `ec2:RunInstances` tidak diizinkan. Cloud9 kemudian berhasil membuat EC2 melalui fasilitas development environment yang tersedia pada Lab CI/CD. Persetujuan dosen untuk penggunaan lab alternatif belum terdokumentasi. Konfigurasi aktual berbeda dari rencana awal t3.micro.
+   Simpan hasil verifikasi digest. Tag v1 bisa berubah bila dipush ulang. Digest mengidentifikasi image secara spesifik.
 
-## Rencana deployment dan reproduksi
+## Kontrak API
 
-Prasyarat: Docker, Bash, Python 3, curl, OpenSSL, AWS CLI, serta akses AWS yang diizinkan. Jika menggunakan Learner Lab, pilih satu EC2 Linux yang diizinkan, misalnya t3.micro dengan EBS 8 GiB gp3. Gunakan IAM role dan jaringan yang disediakan lab. Untuk implementasi aktual, Cloud9 telah menyediakan Docker sehingga tidak perlu instalasi tambahan.
+Base URL host AWS: http://127.0.0.1:8080. Body POST dan PUT berupa JSON, misalnya `{"name":"Keyboard","quantity":10,"location":"Rak A"}`. Name dan location wajib berupa teks 1–100 karakter setelah trim. Quantity harus integer 0–2147483647. ID dibuat PostgreSQL.
 
-Salin file proyek ke direktori kerja (atau jalankan `CloudStock_Setup_EC2.txt` melalui Bash pada EC2). Jalankan:
+| Method dan route | Berhasil | Kondisi lain |
+|---|---|---|
+| GET /health | 200, status ok setelah SELECT 1 | 503 saat DB gagal |
+| POST /items | 201, objek baru dengan id | 400 untuk input invalid |
+| GET /items | 200, daftar urut id | 503 saat DB gagal |
+| PUT /items/{id} | 200, objek hasil perubahan | 400 input invalid, 404 ID tidak ditemukan |
+| DELETE /items/{id} | 200, properti deleted berisi id | 404 ID tidak ditemukan |
 
-```sh
-cd ~/cloudstock
-bash deploy.sh
-sudo docker images
-sudo docker ps
-curl -fsS http://127.0.0.1:8080/health
-bash test-api.sh
-```
+## Evaluasi pada host demo
 
-`deploy.sh` membangun image API, membuat network dan volume, menghasilkan password database dalam `.env`, menjalankan PostgreSQL serta API, kemudian menunggu health check. Jangan membuka port 8080 atau 5432 ke internet. API belum memiliki autentikasi aplikasi dan hanya ditujukan untuk pengujian lokal pada host.
+Jalankan pada data demo. Tes membuat barang dengan nama unik, memperbarui stok, memeriksa input invalid, dan menghapus barang ujinya. Simpan log tanpa mengaktifkan shell tracing. Perintah recovery sengaja menghentikan DB sebentar dan menyalakannya kembali.
 
-Untuk menyimpan image, buat satu private ECR repository `cloudstock-api` pada region yang sama, kemudian jalankan dengan izin ECR yang sesuai:
+    set -o pipefail
+    python3 tests/verify.py --docker-recovery | tee evidence/aws-recovery.txt
+    sudo docker ps --format 'table {{.Names}}\t{{.Ports}}'
+    sudo docker inspect cloudstock-db --format '{{range .Mounts}}{{println .Name .Destination}}{{end}}'
 
-```sh
-bash push-ecr.sh us-east-1
-```
+Pada terminal AWS, ambil bukti 503 saat DB berhenti, 200 sesudah pulih, serta ID, jumlah, dan lokasi sebelum dan sesudah gangguan. Simpan screenshot inbound rules di EC2 Console. Hindari menyalin output docker inspect lengkap karena memuat variabel lingkungan.
 
-Script menggunakan AWS CLI untuk login, tag, push, dan memeriksa image digest. Jangan menyimpan akses AWS sementara, file PEM, `.env`, atau token Docker di repository.
+## Bukti dan batas evaluasi
 
-### Pengujian lokal pada Windows
+- [Bukti AWS](evidence/AWS_Evidence.pdf) mencakup lingkungan Cloud9, status EC2, pemetaan port, CRUD, ECR dan permintaan stop. Tangkapan layar terpilih berasal dari bukti asli 26 November.
+- [Log uji lokal](evidence/local-integration.txt) mencatat HTTP nyata dari Flask dan PostgreSQL 16.2, termasuk kegagalan dan pemulihan proses database. Pengujian ini tidak menjalankan Docker atau AWS.
+- [Laporan evaluasi](docs/Laporan_CloudStock.pdf) dan [diagram vektor](Architecture.svg). [Video demo MP4](docs/Demo_CloudStock.mp4) tersedia dalam ZIP pengumpulan dan direktori docs.
+- Bukti terakhir EC2 menunjukkan Stopping. Status Stopped, penghapusan storage berbayar, pemulihan pada AWS, dan akses video dari akun penilai belum diverifikasi.
 
-Docker image dibangun menggunakan `docker build -t cloudstock-api:v1 .`. PostgreSQL dan API dijalankan pada network yang sama. Karena port host 8080 tidak tersedia, pengujian Windows menggunakan `127.0.0.1:18080` yang dipetakan ke port internal 8080. Pengujian AWS tetap menggunakan port host 8080.
+## Cleanup setelah bukti dan video tersimpan
 
-## Hasil pengujian — 26 November 2026
-
-| Pengujian | Hasil |
-| --- | --- |
-| Local image build | Berhasil |
-| Local health check dan CRUD | Berhasil |
-| EC2 melalui Cloud9 | Running; status checks 3/3 passed |
-| AWS Docker build | cloudstock-api:v1 (147 MB) |
-| AWS containers | cloudstock-api dan cloudstock-db, status Up |
-| AWS health check | database connected, status ok |
-| AWS CRUD | POST, GET, PUT terlihat berhasil; GET setelah DELETE menghasilkan [] |
-| ECR push dan verifikasi | Tag v1, ukuran 54,49 MB |
-| Penghematan biaya | Permintaan stop EC2 berhasil; bukti terakhir Stopping |
-
-Bukti asli (dipotong untuk keterbacaan dan sebagian informasi identitas disamarkan) tersedia di [AWS_Evidence.pdf](evidence/AWS_Evidence.pdf). Respons DELETE di AWS terpotong, tetapi GET setelah penghapusan menunjukkan daftar kosong. Rincian inbound rules dan status akhir Stopped belum terdokumentasi. Saldo terakhir yang dilaporkan sebelum deployment adalah $34,10 dari $40; saldo akhir belum diketahui.
-
-Setelah pengujian, tutup IDE dan hentikan instance CloudStock. Jangan menghapus resource bawaan lab. EBS dan ECR tetap dapat dikenakan biaya penyimpanan.
-
-## Struktur proyek
-
-- `app.py`, `requirements.txt`: backend REST API dan dependensi.
-- `Dockerfile`, `.dockerignore`: konfigurasi build image.
-- `deploy.sh`, `test-api.sh`, `push-ecr.sh`: deployment, pengujian, dan upload ECR.
-- `Design_Brief.pdf`, `Architecture.pdf`, `Architecture.png`, `Architecture.svg`: dokumen rancangan.
-- `evidence/`: laporan dan screenshot pengujian.
-
-## Repository GitHub
-
-[https://github.com/nabilaputribarokah01/CloudStock](https://github.com/nabilaputribarokah01/CloudStock) — repository private, branch `main`. Screenshot menunjukkan initial commit dan README awal. Publikasi source code dan riwayat commit lokal belum terverifikasi. Pastikan dosen/asisten mendapat akses untuk penilaian.
+1. Salin log dan bukti yang dibutuhkan keluar dari instance, lalu tutup Cloud9. Untuk jeda sementara, pilih instance CloudStock di EC2 Console, pilih Stop instance, lalu tunggu Stopped. Verifikasi region dan nama resource.
+2. Untuk menutup proyek secara permanen, pastikan data inventaris sudah diekspor bila diperlukan. Jika environment dimiliki Cloud9, hapus environment CloudStockIDE melalui Cloud9 sesuai izin lab. Periksa EC2 dan EBS untuk memastikan instance dan volume khusus proyek tidak tertinggal. Menghapus volume menghapus data.
+3. Pada ECR privat, pilih repository khusus cloudstock-api dan hapus image serta repository bila proyek selesai. Periksa kembali resource proyek di region us-east-1. Pertahankan resource bersama atau bawaan lab.
+4. Simpan screenshot status akhir, cek pemakaian kredit yang dilaporkan lab, lalu akhiri sesi. Akun penilai tetap memerlukan akses ke repo dan video setelah lab dimatikan.
